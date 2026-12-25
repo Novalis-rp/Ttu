@@ -1,0 +1,404 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Éditeur de site</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: system-ui, -apple-system, sans-serif; background: #0e0e0e; color: #eee; height: 100vh; display: flex; flex-direction: column; }
+    header { background: #0a0a0a; padding: 14px 20px; border-bottom: 1px solid #2a2a2a; }
+    header h1 { font-size: 1.2rem; font-weight: 600; }
+    main { flex: 1; display: grid; grid-template-columns: 270px 1fr 300px; overflow: hidden; }
+    .sidebar, .props { background: #141414; overflow-y: auto; padding: 16px; }
+    .sidebar { border-right: 1px solid #2a2a2a; }
+    .props { border-left: 1px solid #2a2a2a; }
+    .preview-wrap { background: #1a1a1a; overflow: auto; padding: 24px; }
+    #pagePreview { min-height: 100%; background: #fff; border-radius: 12px; box-shadow: 0 8px 30px rgba(0,0,0,.5); overflow: hidden; }
+    h2 { font-size: 0.85rem; margin-bottom: 10px; color: #999; text-transform: uppercase; letter-spacing: 0.6px; }
+    label { display: block; font-size: 0.78rem; margin: 12px 0 4px; color: #aaa; }
+    input, select, textarea { width: 100%; background: #1e1e1e; color: #eee; border: 1px solid #3a3a3a; padding: 9px; border-radius: 8px; font-size: 0.9rem; }
+    textarea { min-height: 80px; resize: vertical; }
+    button { background: #5865f2; color: #fff; border: none; padding: 9px 14px; border-radius: 8px; cursor: pointer; font-size: 0.88rem; width: 100%; margin-bottom: 8px; }
+    button:hover { background: #4752c4; }
+    button.gray { background: #2a2a2a; }
+    button.gray:hover { background: #3a3a3a; }
+    button.red { background: #ed4245; width: auto; padding: 4px 10px; }
+    .color-stops { margin-top: 6px; }
+    .stop { display: flex; gap: 6px; margin-bottom: 6px; align-items: center; }
+    .stop input[type="color"] { width: 42px; height: 34px; padding: 2px; border-radius: 6px; }
+    .stop input[type="number"] { width: 68px; }
+    .element-item { background: #1e1e1e; padding: 10px; border-radius: 8px; margin-bottom: 8px; border: 1px solid #333; cursor: pointer; }
+    .element-item.selected { border-color: #5865f2; }
+    .element-item h4 { font-size: 0.82rem; display: flex; justify-content: space-between; align-items: center; }
+    .discord-preview { background: #2f3136; border-radius: 8px; padding: 12px; font-size: 14.5px; color: #dcddde; margin-top: 12px; }
+    .discord-preview .username { color: #fff; font-weight: 600; }
+    .discord-preview .content { margin-top: 4px; white-space: pre-wrap; line-height: 1.4; }
+    .status { padding: 10px 16px; background: #0a0a0a; font-size: 0.78rem; color: #777; border-top: 1px solid #2a2a2a; }
+
+    /* Mobile tabs */
+    .mobile-tabs { display: none; }
+    @media (max-width: 900px) {
+      main { display: block; position: relative; }
+      .sidebar, .preview-wrap, .props {
+        position: absolute; inset: 0; overflow-y: auto; padding: 16px;
+        display: none;
+      }
+      .sidebar.active, .preview-wrap.active, .props.active { display: block; }
+      .mobile-tabs {
+        display: flex; background: #0a0a0a; border-top: 1px solid #2a2a2a;
+        position: sticky; bottom: 0; z-index: 10;
+      }
+      .mobile-tabs button {
+        flex: 1; margin: 0; padding: 14px 8px; border-radius: 0; background: transparent;
+        border-bottom: 3px solid transparent; font-size: 0.85rem;
+      }
+      .mobile-tabs button.active { background: #1a1a1a; border-bottom-color: #5865f2; }
+      header { padding: 12px 16px; }
+      .preview-wrap { padding: 12px; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Éditeur de site</h1>
+  </header>
+
+  <main>
+    <div class="sidebar">
+      <h2>Fond de page</h2>
+      <label>Angle (°)</label>
+      <input type="number" id="gradAngle" value="135" min="0" max="360">
+      <div class="color-stops" id="colorStops"></div>
+      <button id="addStop" class="gray">+ Ajouter une couleur</button>
+
+      <h2 style="margin-top:28px;">Ajouter</h2>
+      <button id="addText">+ Texte</button>
+      <button id="addImage">+ Image</button>
+      <button id="addAudio">+ Audio</button>
+      <button id="addDiscord">+ Formulaire Discord</button>
+
+      <h2 style="margin-top:28px;">Éléments</h2>
+      <div id="elementsList"></div>
+    </div>
+
+    <div class="preview-wrap">
+      <div id="pagePreview"></div>
+    </div>
+
+    <div class="props">
+      <h2>Propriétés</h2>
+      <div id="propsContent">
+        <p style="color:#666; font-size:0.88rem;">Sélectionne un élément pour le modifier.</p>
+      </div>
+    </div>
+  </main>
+
+  <div class="status" id="status">Modifie le fond ou ajoute des éléments. L’aperçu se met à jour en direct.</div>
+
+  <div class="mobile-tabs">
+    <button id="tabSidebar" class="active">Éditer</button>
+    <button id="tabPreview">Aperçu</button>
+    <button id="tabProps">Propriétés</button>
+  </div>
+
+  <script>
+    const state = {
+      angle: 135,
+      stops: [
+        { color: "#5865f2", pos: 0 },
+        { color: "#eb459e", pos: 50 },
+        { color: "#ed4245", pos: 100 }
+      ],
+      elements: []
+    };
+
+    let selectedId = null;
+    let nextId = 1;
+
+    const pagePreview = document.getElementById("pagePreview");
+    const elementsList = document.getElementById("elementsList");
+    const propsContent = document.getElementById("propsContent");
+    const colorStopsDiv = document.getElementById("colorStops");
+    const statusEl = document.getElementById("status");
+
+    function setStatus(msg) {
+      statusEl.textContent = msg;
+    }
+
+    function renderStops() {
+      colorStopsDiv.innerHTML = "";
+      state.stops.forEach((s, i) => {
+        const div = document.createElement("div");
+        div.className = "stop";
+        div.innerHTML = `
+          <input type="color" value="${s.color}" data-i="${i}" class="stop-color">
+          <input type="number" value="${s.pos}" min="0" max="100" data-i="${i}" class="stop-pos"> %
+          <button class="red" data-i="${i}">×</button>
+        `;
+        colorStopsDiv.appendChild(div);
+      });
+      colorStopsDiv.querySelectorAll(".stop-color").forEach(el => {
+        el.oninput = e => { state.stops[+e.target.dataset.i].color = e.target.value; renderPreview(); };
+      });
+      colorStopsDiv.querySelectorAll(".stop-pos").forEach(el => {
+        el.oninput = e => { state.stops[+e.target.dataset.i].pos = +e.target.value; renderPreview(); };
+      });
+      colorStopsDiv.querySelectorAll("button").forEach(el => {
+        el.onclick = () => { state.stops.splice(+el.dataset.i, 1); renderStops(); renderPreview(); };
+      });
+    }
+
+    function gradientCSS() {
+      const sorted = [...state.stops].sort((a, b) => a.pos - b.pos);
+      return `linear-gradient(${state.angle}deg, ${sorted.map(s => `${s.color} ${s.pos}%`).join(", ")})`;
+    }
+
+    function renderElementsList() {
+      elementsList.innerHTML = "";
+      state.elements.forEach(el => {
+        const div = document.createElement("div");
+        div.className = "element-item" + (el.id === selectedId ? " selected" : "");
+        const label = el.type === "text" ? "Texte" : el.type === "image" ? "Image" : el.type === "audio" ? "Audio" : "Discord";
+        const previewText = el.type === "text" ? (el.content || "").slice(0, 36) : el.type === "discord" ? "Formulaire" : (el.src || "").slice(0, 28);
+        div.innerHTML = `
+          <h4>
+            ${label}
+            <span>
+              <button class="gray" style="width:auto;padding:2px 7px;font-size:0.75rem;" data-id="${el.id}" data-act="up">↑</button>
+              <button class="gray" style="width:auto;padding:2px 7px;font-size:0.75rem;" data-id="${el.id}" data-act="down">↓</button>
+              <button class="red" data-id="${el.id}" data-act="del">×</button>
+            </span>
+          </h4>
+          <div style="font-size:0.78rem;color:#999;margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${previewText}</div>
+        `;
+        div.onclick = e => {
+          if (e.target.tagName === "BUTTON") return;
+          selectedId = el.id;
+          renderAll();
+        };
+        elementsList.appendChild(div);
+      });
+      elementsList.querySelectorAll("button").forEach(btn => {
+        btn.onclick = e => {
+          e.stopPropagation();
+          const id = +btn.dataset.id;
+          const act = btn.dataset.act;
+          const idx = state.elements.findIndex(x => x.id === id);
+          if (act === "del") state.elements.splice(idx, 1);
+          if (act === "up" && idx > 0) [state.elements[idx], state.elements[idx - 1]] = [state.elements[idx - 1], state.elements[idx]];
+          if (act === "down" && idx < state.elements.length - 1) [state.elements[idx], state.elements[idx + 1]] = [state.elements[idx + 1], state.elements[idx]];
+          if (selectedId === id && act === "del") selectedId = null;
+          renderAll();
+        };
+      });
+    }
+
+    function renderProps() {
+      const el = state.elements.find(e => e.id === selectedId);
+      if (!el) {
+        propsContent.innerHTML = `<p style="color:#666;font-size:0.88rem;">Sélectionne un élément pour le modifier.</p>`;
+        return;
+      }
+      if (el.type === "text") {
+        propsContent.innerHTML = `
+          <label>Contenu</label>
+          <textarea id="pContent">${el.content || ""}</textarea>
+          <label>Taille (px)</label>
+          <input type="number" id="pSize" value="${el.size || 20}" min="10" max="120">
+          <label>Couleur</label>
+          <input type="color" id="pColor" value="${el.color || "#ffffff"}">
+          <label>Police</label>
+          <select id="pFont">
+            <option ${!el.font || el.font==="system-ui"?"selected":""}>system-ui</option>
+            <option ${el.font==="Georgia"?"selected":""}>Georgia</option>
+            <option ${el.font==="Arial"?"selected":""}>Arial</option>
+            <option ${el.font==="'Courier New'"?"selected":""}>'Courier New'</option>
+            <option ${el.font==="'Comic Sans MS'"?"selected":""}>'Comic Sans MS'</option>
+          </select>
+          <label>Style</label>
+          <div style="display:flex;gap:12px;margin-top:6px;font-size:0.85rem;">
+            <label><input type="checkbox" id="pBold" ${el.bold?"checked":""}> Gras</label>
+            <label><input type="checkbox" id="pItalic" ${el.italic?"checked":""}> Italique</label>
+            <label><input type="checkbox" id="pUnder" ${el.under?"checked":""}> Souligné</label>
+          </div>
+          <label>Alignement</label>
+          <select id="pAlign">
+            <option value="left" ${el.align==="left"?"selected":""}>Gauche</option>
+            <option value="center" ${el.align==="center"?"selected":""}>Centre</option>
+            <option value="right" ${el.align==="right"?"selected":""}>Droite</option>
+          </select>
+        `;
+        const bind = () => {
+          el.content = document.getElementById("pContent").value;
+          el.size = +document.getElementById("pSize").value;
+          el.color = document.getElementById("pColor").value;
+          el.font = document.getElementById("pFont").value;
+          el.bold = document.getElementById("pBold").checked;
+          el.italic = document.getElementById("pItalic").checked;
+          el.under = document.getElementById("pUnder").checked;
+          el.align = document.getElementById("pAlign").value;
+          renderPreview();
+          renderElementsList();
+        };
+        propsContent.querySelectorAll("input,select,textarea").forEach(i => i.oninput = bind);
+      } else if (el.type === "image" || el.type === "audio") {
+        propsContent.innerHTML = `
+          <label>URL</label>
+          <input type="text" id="pSrc" value="${el.src || ""}" placeholder="https://...">
+          <label style="margin-top:14px;">Ou uploader un fichier</label>
+          <input type="file" id="pFile" accept="${el.type==="image"?"image/*":"audio/*"}">
+          ${el.type === "image" ? `<label>Largeur max (%)</label><input type="number" id="pWidth" value="${el.width || 100}" min="10" max="100">` : ""}
+        `;
+        document.getElementById("pSrc").oninput = e => { el.src = e.target.value; renderPreview(); };
+        document.getElementById("pFile").onchange = e => {
+          const file = e.target.files[0];
+          if (!file) return;
+          const reader = new FileReader();
+          reader.onload = () => { el.src = reader.result; renderPreview(); renderElementsList(); };
+          reader.readAsDataURL(file);
+        };
+        if (el.type === "image") document.getElementById("pWidth").oninput = e => { el.width = +e.target.value; renderPreview(); };
+      } else if (el.type === "discord") {
+        propsContent.innerHTML = `
+          <label>URL du webhook</label>
+          <input type="text" id="pWebhook" value="${el.webhook || ""}" placeholder="https://discord.com/api/webhooks/...">
+          <label>Nom d’utilisateur</label>
+          <input type="text" id="pUser" value="${el.username || "Site"}">
+          <label>Message</label>
+          <textarea id="pMsg">${el.message || ""}</textarea>
+          <label>Titre embed (optionnel)</label>
+          <input type="text" id="pTitle" value="${el.embedTitle || ""}">
+          <label>Description embed</label>
+          <textarea id="pDesc">${el.embedDesc || ""}</textarea>
+          <div class="discord-preview">
+            <div class="username" id="dUser"></div>
+            <div class="content" id="dContent"></div>
+          </div>
+        `;
+        const update = () => {
+          el.webhook = document.getElementById("pWebhook").value;
+          el.username = document.getElementById("pUser").value;
+          el.message = document.getElementById("pMsg").value;
+          el.embedTitle = document.getElementById("pTitle").value;
+          el.embedDesc = document.getElementById("pDesc").value;
+          document.getElementById("dUser").textContent = el.username || "Site";
+          let txt = el.message || "";
+          if (el.embedTitle || el.embedDesc) {
+            txt += (txt ? "\n\n" : "") + (el.embedTitle ? "**" + el.embedTitle + "**\n" : "") + (el.embedDesc || "");
+          }
+          document.getElementById("dContent").textContent = txt;
+          renderPreview();
+        };
+        propsContent.querySelectorAll("input,textarea").forEach(i => i.oninput = update);
+        update();
+      }
+    }
+
+    function renderPreview() {
+      const bg = gradientCSS();
+      let html = `<div style="min-height:100%;background:${bg};padding:32px;color:#fff;font-family:system-ui;">`;
+      state.elements.forEach(el => {
+        if (el.type === "text") {
+          const style = `font-size:${el.size||20}px;color:${el.color||"#fff"};font-family:${el.font||"system-ui"};text-align:${el.align||"left"};font-weight:${el.bold?"bold":"normal"};font-style:${el.italic?"italic":"normal"};text-decoration:${el.under?"underline":"none"};margin:14px 0;line-height:1.4;`;
+          html += `<div style="${style}">${(el.content||"").replace(/\n/g,"<br>")}</div>`;
+        } else if (el.type === "image" && el.src) {
+          html += `<img src="${el.src}" style="max-width:${el.width||100}%;height:auto;border-radius:10px;margin:16px 0;display:block;">`;
+        } else if (el.type === "audio" && el.src) {
+          html += `<audio controls src="${el.src}" style="width:100%;margin:16px 0;"></audio>`;
+        } else if (el.type === "discord") {
+          html += `
+            <form class="discord-form" style="background:rgba(0,0,0,0.4);padding:18px;border-radius:12px;margin:20px 0;max-width:480px;">
+              <input type="hidden" class="webhook" value="${el.webhook||""}">
+              <label style="display:block;margin-bottom:6px;font-weight:500;">Message</label>
+              <textarea class="msg" style="width:100%;min-height:90px;background:#222;color:#fff;border:1px solid #555;padding:10px;border-radius:8px;font-family:inherit;">${el.message||""}</textarea>
+              <button type="button" class="send-discord" style="margin-top:12px;background:#5865f2;color:#fff;border:none;padding:10px 18px;border-radius:8px;cursor:pointer;">Envoyer</button>
+              <div class="result" style="margin-top:8px;font-size:0.85rem;"></div>
+            </form>`;
+        }
+      });
+      html += `</div>`;
+      pagePreview.innerHTML = html;
+
+      pagePreview.querySelectorAll(".send-discord").forEach(btn => {
+        btn.onclick = async () => {
+          const form = btn.closest(".discord-form");
+          const webhook = form.querySelector(".webhook").value;
+          const msg = form.querySelector(".msg").value;
+          const result = form.querySelector(".result");
+          if (!webhook) { result.textContent = "Webhook manquant"; return; }
+          result.textContent = "Envoi...";
+          try {
+            const res = await fetch(webhook, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ content: msg, username: "Site" })
+            });
+            result.textContent = res.ok ? "Envoyé ✓" : "Erreur " + res.status;
+          } catch { result.textContent = "Erreur réseau"; }
+        };
+      });
+    }
+
+    function renderAll() {
+      renderStops();
+      renderElementsList();
+      renderProps();
+      renderPreview();
+    }
+
+    document.getElementById("gradAngle").oninput = e => { state.angle = +e.target.value; renderPreview(); };
+    document.getElementById("addStop").onclick = () => {
+      state.stops.push({ color: "#ffffff", pos: 100 });
+      renderStops();
+      renderPreview();
+    };
+    document.getElementById("addText").onclick = () => {
+      state.elements.push({ id: nextId++, type: "text", content: "Nouveau texte", size: 22, color: "#ffffff", font: "system-ui", align: "left" });
+      selectedId = nextId - 1;
+      renderAll();
+    };
+    document.getElementById("addImage").onclick = () => {
+      state.elements.push({ id: nextId++, type: "image", src: "", width: 100 });
+      selectedId = nextId - 1;
+      renderAll();
+    };
+    document.getElementById("addAudio").onclick = () => {
+      state.elements.push({ id: nextId++, type: "audio", src: "" });
+      selectedId = nextId - 1;
+      renderAll();
+    };
+    document.getElementById("addDiscord").onclick = () => {
+      state.elements.push({ id: nextId++, type: "discord", webhook: "", username: "Site", message: "Bonjour depuis mon site !", embedTitle: "", embedDesc: "" });
+      selectedId = nextId - 1;
+      renderAll();
+    };
+
+    renderAll();
+
+    // Mobile tabs
+    function setMobileTab(tab) {
+      document.querySelectorAll(".sidebar, .preview-wrap, .props").forEach(el => el.classList.remove("active"));
+      document.querySelectorAll(".mobile-tabs button").forEach(el => el.classList.remove("active"));
+      if (tab === "sidebar") {
+        document.querySelector(".sidebar").classList.add("active");
+        document.getElementById("tabSidebar").classList.add("active");
+      } else if (tab === "preview") {
+        document.querySelector(".preview-wrap").classList.add("active");
+        document.getElementById("tabPreview").classList.add("active");
+      } else {
+        document.querySelector(".props").classList.add("active");
+        document.getElementById("tabProps").classList.add("active");
+      }
+    }
+    document.getElementById("tabSidebar").onclick = () => setMobileTab("sidebar");
+    document.getElementById("tabPreview").onclick = () => setMobileTab("preview");
+    document.getElementById("tabProps").onclick = () => setMobileTab("props");
+
+    if (window.innerWidth <= 900) setMobileTab("sidebar");
+    window.addEventListener("resize", () => {
+      if (window.innerWidth <= 900) setMobileTab("sidebar");
+    });
+  </script>
+</body>
+</html>
